@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>KSN Coin Inventory Labeler</title>
+<!-- Load Barcode Library -->
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+<style>
+:root {
+  --blue: #2c3e50;
+  --border: #d0d7de;
+  --bg: #f8fafc;
+  --panel: #ffffff;
+  --accent: #2563eb;
+  --radius: 6px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg); color: #1e293b; font-size: 13px; }
+
+.topbar { background: var(--blue); padding: 0 20px; height: 45px; display: flex; align-items: center; color: white; justify-content: space-between;}
+.topbar .brand { font-weight: 700; }
+
+.layout { display: grid; grid-template-columns: 400px 1fr; min-height: calc(100vh - 45px); }
+
+/* LEFT PANEL */
+.left-panel { background: var(--panel); border-right: 1px solid var(--border); padding: 20px; overflow-y: auto; }
+.section-title { font-size: 0.7rem; font-weight: 800; color: var(--accent); text-transform: uppercase; margin: 15px 0 10px; border-bottom: 1px solid #eee; padding-bottom: 5px;}
+
+.form-group { margin-bottom: 10px; }
+.form-group label { display: block; font-size: 0.7rem; font-weight: 600; margin-bottom: 3px; color: #64748b; }
+.form-group input, .form-group select {
+  width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 0.85rem;
+}
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* BUTTONS */
+.btn { padding: 10px; border: none; border-radius: var(--radius); font-weight: 600; cursor: pointer; width: 100%; margin-top: 5px;}
+.btn-primary { background: var(--accent); color: white; }
+.btn-print { background: #059669; color: white; margin-top: 15px; font-size: 1rem; }
+
+/* PREVIEW AREA */
+.right-panel { padding: 30px; background: #e2e8f0; display: flex; flex-direction: column; align-items: center; }
+.preview-card { background: white; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-bottom: 20px; }
+
+/* LABEL STYLES */
+.label-box { 
+    background: white; border: 1px solid #eee; position: relative; 
+    display: flex; flex-direction: column; justify-content: space-between; padding: 10px;
+    box-sizing: border-box; overflow: hidden;
+}
+.label-2x1 { width: 2in; height: 1in; }
+.label-2x2 { width: 2in; height: 2in; }
+
+.l-header { display: flex; justify-content: space-between; font-weight: 800; font-size: 10pt; }
+.l-price-row { display: flex; justify-content: space-between; border-top: 1px solid #eee; padding-top: 4px; margin-top: 4px;}
+.l-cost { color: #666; font-size: 8pt; }
+.l-ask { font-weight: 900; font-size: 11pt; color: #000; }
+.barcode-container { text-align: center; margin-top: auto; }
+.barcode-container svg { max-width: 100%; height: auto; max-height: 40px; }
+.l-co { font-size: 7pt; text-transform: uppercase; text-align: center; color: #94a3b8; font-weight: 600; margin-top: 2px;}
+
+@media print {
+    .no-print { display: none !important; }
+    body, .layout { display: block; background: white; }
+    .right-panel { padding: 0; background: white; }
+    .preview-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+    .label-box { border: 1px solid #ddd; page-break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+
+<div class="topbar no-print">
+    <div class="brand">KSNumismatics LLC <span>| Inventory Manager</span></div>
+</div>
+
+<div class="layout">
+    <div class="left-panel no-print">
+        <div class="section-title">Label Configuration</div>
+        <div class="form-group">
+            <label>Company Display Name</label>
+            <input type="text" id="co-name" value="KSNumismatics LLC" oninput="updatePreview()">
+        </div>
+        <div class="form-group">
+            <label>Label Size</label>
+            <select id="l-size" onchange="updatePreview()">
+                <option value="label-2x1">2" x 1" (Standard Thermal)</option>
+                <option value="label-2x2" selected>2" x 2" (Coin Flip)</option>
+            </select>
+        </div>
+
+        <div class="section-title">Coin Details</div>
+        <div class="row2">
+            <div class="form-group">
+                <label>Inventory/Lot #</label>
+                <input type="text" id="f-lot" placeholder="KSN-501" oninput="updatePreview()">
+            </div>
+            <div class="form-group">
+                <label>Barcode Data</label>
+                <input type="text" id="f-bar" placeholder="100123" oninput="updatePreview()">
+            </div>
+        </div>
+        
+        <div class="form-group">
+            <label>Coin Description</label>
+            <input type="text" id="f-desc" placeholder="1921 Morgan Dollar MS64" oninput="updatePreview()">
+        </div>
+
+        <div class="row2">
+            <div class="form-group">
+                <label>Our Cost ($)</label>
+                <input type="text" id="f-cost" placeholder="45.00" oninput="updatePreview()">
+            </div>
+            <div class="form-group">
+                <label>Ask Price ($)</label>
+                <input type="text" id="f-ask" placeholder="85.00" oninput="updatePreview()">
+            </div>
+        </div>
+
+        <button class="btn btn-primary" onclick="addToQueue()">Add to Print Queue</button>
+        
+        <div class="section-title">Queue (<span id="q-count">0</span>)</div>
+        <div id="queue-list" style="max-height: 200px; overflow-y: auto; font-size: 0.75rem; border: 1px solid #eee; padding: 5px;">
+            <div style="color:#94a3b8; text-align: center; padding: 10px;">Queue empty</div>
+        </div>
+        <button class="btn btn-print" onclick="window.print()">Print Labels</button>
+        <button class="btn" style="background: #ef4444; color: white;" onclick="clearQueue()">Clear All</button>
+    </div>
+
+    <div class="right-panel">
+        <p class="no-print" style="margin-bottom: 10px; font-weight: 700; color: #64748b;">Live Preview</p>
+        <div id="live-preview" class="no-print"></div>
+        
+        <div class="no-print" style="width: 100%; border-bottom: 2px dashed #cbd5e1; margin: 30px 0;"></div>
+        
+        <p class="no-print" style="margin-bottom: 10px; font-weight: 700; color: #64748b;">Print Queue</p>
+        <div id="print-grid" class="preview-grid"></div>
+    </div>
+</div>
+
+<script>
+let queue = [];
+
+function updatePreview() {
+    const data = {
+        lot: document.getElementById('f-lot').value || 'LOT-000',
+        bar: document.getElementById('f-bar').value || '00000',
+        desc: document.getElementById('f-desc').value || 'Sample Coin Description',
+        cost: document.getElementById('f-cost').value || '0.00',
+        ask: document.getElementById('f-ask').value || '0.00',
+        co: document.getElementById('co-name').value,
+        size: document.getElementById('l-size').value
+    };
+    
+    const container = document.getElementById('live-preview');
+    container.innerHTML = renderLabel(data, 'preview-svg');
+    
+    // Generate barcode for preview
+    try {
+        JsBarcode("#preview-svg", data.bar, {
+            format: "CODE128",
+            width: 1.5,
+            height: 30,
+            displayValue: true,
+            fontSize: 10,
+            margin: 0
+        });
+    } catch(e) { console.log("Barcode pending input..."); }
+}
+
+function renderLabel(data, svgId) {
+    return `
+        <div class="label-box ${data.size}">
+            <div class="l-header">
+                <span>${data.lot}</span>
+            </div>
+            <div style="font-size: 9pt; font-weight: 600; margin: 4px 0;">${data.desc}</div>
+            <div class="barcode-container">
+                <svg id="${svgId}"></svg>
+            </div>
+            <div class="l-price-row">
+                <span class="l-cost">C: $${data.cost}</span>
+                <span class="l-ask">$${data.ask}</span>
+            </div>
+            <div class="l-co">${data.co}</div>
+        </div>
+    `;
+}
+
+function addToQueue() {
+    const data = {
+        lot: document.getElementById('f-lot').value,
+        bar: document.getElementById('f-bar').value,
+        desc: document.getElementById('f-desc').value,
+        cost: document.getElementById('f-cost').value,
+        ask: document.getElementById('f-ask').value,
+        co: document.getElementById('co-name').value,
+        size: document.getElementById('l-size').value,
+        id: Date.now()
+    };
+    
+    if(!data.bar) { alert("Please enter barcode data."); return; }
+    
+    queue.push(data);
+    refreshQueue();
+}
+
+function refreshQueue() {
+    const list = document.getElementById('queue-list');
+    const grid = document.getElementById('print-grid');
+    const count = document.getElementById('q-count');
+    
+    count.innerText = queue.length;
+    list.innerHTML = queue.map(i => `<div>• ${i.lot} (${i.bar})</div>`).join('') || "Queue empty";
+    
+    grid.innerHTML = queue.map((item, index) => renderLabel(item, `bar-${index}`)).join('');
+    
+    // Render all barcodes in the grid
+    queue.forEach((item, index) => {
+        JsBarcode(`#bar-${index}`, item.bar, {
+            format: "CODE128",
+            width: 1.2,
+            height: 30,
+            displayValue: true,
+            fontSize: 10,
+            margin: 2
+        });
+    });
+}
+
+function clearQueue() {
+    queue = [];
+    refreshQueue();
+}
+
+// Init
+updatePreview();
+</script>
+
+</body>
+</html>
